@@ -62,6 +62,8 @@
   #well { padding: calc(2 * var(--u)); }
   #mini { width: 100%; aspect-ratio: 1; cursor: pointer; display: block; }
   .row { display: flex; gap: calc(3 * var(--u)); }
+  .worlds { flex-wrap: wrap; }                         /* three don't fit on a line: Sky (DIM1) goes under the others */
+  .worlds [data-world="sky"] { flex-basis: 100%; }
   .row span { flex: 2; display: grid; place-items: center; color: var(--text);
               text-shadow: var(--u) var(--u) 0 var(--shadow); }   /* "NW": white, like other text (grey on the well was 1.4:1) */
 
@@ -288,8 +290,8 @@
 <div id="title" class="panel"><h1 id="name">Beta map</h1><p id="asof">Loading…</p><p id="next" hidden></p></div>
 <div id="side" class="panel">
   <div id="well"><div id="mini" title="Click to go there"></div></div>
-  <div class="row" role="group" aria-label="World">
-    <button data-world="overworld">Overworld</button><button data-world="nether">Nether</button>
+  <div class="row worlds" role="group" aria-label="World">
+    <button data-world="overworld">Overworld</button><button data-world="nether">Nether</button><button data-world="sky" hidden>Sky</button>
   </div>
   <div class="row">
     <button id="left" class="turn" title="Turn left" aria-label="Turn left"></button><span id="facing" title="The direction the view faces"></span><button id="right" class="turn" title="Turn right" aria-label="Turn right"></button>
@@ -380,6 +382,7 @@
   const WORLDS = {
     overworld: { iso: 'iso', mini: 'flat', height: 'height', ground: 66 },
     nether:    { iso: 'nether-iso', mini: 'nether', height: 'nether-height', ground: 45 },
+    sky:       { iso: 'sky-iso', mini: 'sky', height: 'sky-height', ground: 113 },   // DIM1, where there is one
   };
   const FACING = ['NW', 'SW', 'SE', 'NE'];
   let world = null, rot = 0;
@@ -535,7 +538,7 @@
   }
 
   // ---- live players (optional): map.json "live" is the URL of a players.json, asked every 2 s while the page is
-  // open and visible: {"time": unix seconds, "players": [{"name", "x", "y", "z", "world": "overworld"|"nether"}]}
+  // open and visible: {"time": unix seconds, "players": [{"name", "x", "y", "z", "world": "overworld"|"nether"|"sky"}]}
   // (extras/livemap.lua writes it on Betrock++). An optional profiles.json next to it gives each player a skin
   // (a textures.minecraft.net URL) and a colour: {"Name": {"skin": URL, "colour": "#rrggbb"}}. Each dot glides from where it was to the new position over the next 2 s: worked out in
   // world coordinates and turned into a map position every frame, so zooming and turning never fight it.
@@ -818,7 +821,7 @@
     f.setAttribute('aria-pressed', watching === ln);
     const rows = [];
     if (p) {
-      rows.push(['Status', 'Online', 'live'], ['World', p.world === 'nether' ? 'Nether' : 'Overworld'],
+      rows.push(['Status', 'Online', 'live'], ['World', { nether: 'Nether', sky: 'Sky' }[p.world] || 'Overworld'],
         ['Position', Math.floor(p.x) + ', ' + Math.floor(p.y) + ', ' + Math.floor(p.z)]);
       if (isFinite(p.joined)) rows.push(['Online for', ago(Date.now() / 1000 - p.joined)]);
     }
@@ -919,12 +922,14 @@
     return WORLDS[w] ? [w, x, z, zoom, isNaN(k) ? 0 : k] : null;
   }
 
+  document.querySelector('[data-world="sky"]').hidden = !m.layers['sky-iso0'];
   document.querySelectorAll('[data-world]').forEach(btn => btn.onclick = () => {
     const to = btn.dataset.world;
     if (to === world) return;
     unwatch();
     let [x, z] = center();
-    if (to === 'nether') { x = Math.floor(x / 8); z = Math.floor(z / 8); } else { x *= 8; z *= 8; }
+    const scale = w => w === 'nether' ? 1 / 8 : 1;                      // the sky lines up with the Overworld
+    x = Math.floor(x * scale(to) / scale(world)); z = Math.floor(z * scale(to) / scale(world));
     show(to, x, z, map.getZoom(), rot);
   });
   // view k + 1 turns the picture clockwise on screen (east moves from lower right to lower left)

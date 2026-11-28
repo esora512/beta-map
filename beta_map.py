@@ -8,11 +8,12 @@ OUT/index.html through any web server, or push OUT to GitHub Pages. Run it again
 unchanged regions come from a cache next to OUT (OUT-cache), so later runs are much faster.
 
 What it draws:
-  iso0..iso3, nether-iso0..3   the world as little 4 px cubes, seen from the four directions (the main view)
+  iso0..3, nether-iso0..3,    the world as little 4 px cubes, seen from the four directions (the main view)
+  sky-iso0..3                  (sky: the DIM1 folder, drawn like the Overworld)
   iso*-torches                 torch flames, in their own see-through tiles over the main view
-  flat, nether                 top-down pictures, 1 px per block (the minimap)
-  height, nether-height        each column's top block height (red) and whether there's a column (green), so the
-                               page can put coordinates, places and players exactly on the 3D view
+  flat, nether, sky            top-down pictures, 1 px per block (the minimap)
+  height, nether-height,       each column's top block height (red) and whether there's a column (green), so the
+  sky-height                   page can put coordinates, places and players exactly on the 3D view
 Only reads the world; safe to run on a live server's world, but a copy (or a backup) gives a cleaner picture.
 The drawing is done by beta-map-draw (beta-map-draw.c), which this script builds on its first run with the C
 compiler (cc, gcc or clang; zlib needed). Without a compiler it draws in Python: the same map, much slower."""
@@ -506,9 +507,9 @@ def zoom_out(pool, out, tiles):
 
 # ---------------------------------------------------------------- the world
 def find_regions(world):
-    """{'overworld': {(rx, rz): path}, 'nether': {...}}"""
-    regs = {'overworld': {}, 'nether': {}}
-    for name, sub in (('overworld', 'region'), ('nether', os.path.join('DIM-1', 'region'))):
+    """{'overworld': {(rx, rz): path}, 'nether': {...}, 'sky': {...}}"""
+    regs = {'overworld': {}, 'nether': {}, 'sky': {}}
+    for name, sub in (('overworld', 'region'), ('nether', os.path.join('DIM-1', 'region')), ('sky', os.path.join('DIM1', 'region'))):
         for p in glob.glob(os.path.join(world, sub, 'r.*.*.mcr')):
             # the numbers written plainly ("r.0.0", never "r.00.0" or "r.-0.0") and inside the world border: one file
             # per region, the same ones beta-map-draw takes
@@ -554,11 +555,11 @@ def sha(p):
 
 
 def read_places(path):
-    """"overworld|nether X Z Name" per line, # for comments."""
+    """"overworld|nether|sky X Z Name" per line, # for comments."""
     out = []
     for l in open(path, encoding='utf-8'):
         p = l.strip().split(None, 3)
-        if len(p) == 4 and not p[0].startswith('#') and p[0] in ('overworld', 'nether'):
+        if len(p) == 4 and not p[0].startswith('#') and p[0] in ('overworld', 'nether', 'sky'):
             try: out.append({'world': p[0], 'x': int(p[1]), 'z': int(p[2]), 'name': p[3][:60]})
             except ValueError: print('places: skipped', l.strip())
     return out
@@ -596,8 +597,8 @@ def build(a):
     cache = os.path.abspath(a.cache or out.rstrip('/\\') + '-cache')
     tiles_root = os.path.join(out, 'tiles')
     os.makedirs(cache, exist_ok=True)
-    print('%s: %d Overworld and %d Nether region(s), as of %s UTC'
-          % (world, len(regs['overworld']), len(regs['nether']), when.strftime('%Y-%m-%d %H:%M')), flush=True)
+    print('%s: %d Overworld, %d Nether and %d Sky region(s), as of %s UTC'
+          % (world, len(regs['overworld']), len(regs['nether']), len(regs['sky']), when.strftime('%Y-%m-%d %H:%M')), flush=True)
     drawer = None if a.no_drawer else (a.drawer or fast_drawer(cache))
     if drawer:
         # the fast drawer (beta-map-draw.c): keeps the tiles in tiles/c between runs and redoes only what changed
@@ -662,7 +663,7 @@ def draw_python(a, world, regs, cache, day_dir):
     try:
         hashes = {w: {k: sha(p) for k, p in r.items()} for w, r in regs.items()}
         # top-down pictures and heights
-        for layer, w, hlayer in (('flat', 'overworld', 'height'), ('nether', 'nether', 'nether-height')):
+        for layer, w, hlayer in (('flat', 'overworld', 'height'), ('nether', 'nether', 'nether-height'), ('sky', 'sky', 'sky-height')):
             rs = regs[w]
             if not rs: continue
             o = os.path.join(day_dir, layer); os.makedirs(os.path.join(o, '0'))
@@ -675,7 +676,7 @@ def draw_python(a, world, regs, cache, day_dir):
             print('  %s: %d region(s)' % (layer, len(rs)), flush=True)
         # the isometric pictures: each region's picture per direction cached by its file's hash
         jobs = {}
-        for base_name, w in (('iso', 'overworld'), ('nether-iso', 'nether')):
+        for base_name, w in (('iso', 'overworld'), ('nether-iso', 'nether'), ('sky-iso', 'sky')):
             rs = regs[w]
             if not rs: continue
             for k in range(4):
@@ -708,7 +709,7 @@ def write_site(a, out, world, day, when, spawn, next_draw, layers, tiles_root, t
     # map.json: what the page shows
     hcache = {}
     def height(w, x, z):                               # the top block's height there; None if unknown
-        name = os.path.join(tiles_dir, 'height' if w == 'overworld' else 'nether-height', '0', '%d_%d.png' % (x >> 9, z >> 9))
+        name = os.path.join(tiles_dir, {'overworld': 'height', 'nether': 'nether-height', 'sky': 'sky-height'}[w], '0', '%d_%d.png' % (x >> 9, z >> 9))
         if name not in hcache: hcache[name] = png_read(name) if os.path.exists(name) else None
         hp = hcache[name]; i = 3 * ((z & 511) * T + (x & 511))
         return hp[i] if hp and hp[i + 1] else None
@@ -744,7 +745,7 @@ def main():
     ap.add_argument('world', help='the world folder (with level.dat and region/)')
     ap.add_argument('out', help='where the website goes (made if missing; its tiles folder is replaced)')
     ap.add_argument('--title', default='Minecraft Beta map', help='shown at the top left of the page')
-    ap.add_argument('--places', help='a text file of named places: "overworld X Z Name" per line')
+    ap.add_argument('--places', help='a text file of named places: "overworld X Z Name" per line (or nether, sky)')
     ap.add_argument('--spawn', help='X,Z to mark as spawn and start at (default: the world\'s spawn point)')
     ap.add_argument('--live', help='URL of a players.json for live player dots (see the README)')
     ap.add_argument('--no-player-count', action='store_true', help='hide the "Visitors" counter (players who ever joined)')

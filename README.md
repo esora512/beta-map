@@ -17,6 +17,9 @@ turn the map to see it from all four directions.
 
 beta-map reads worlds in the McRegion format (Beta 1.3 to Beta 1.8). These worlds have `region/r.X.Z.mcr` files.
 
+It draws the Overworld (`region/`), the Nether (`DIM-1/region/`) and, if the world has one, a sky dimension
+(`DIM1/region/`, as on retromc). The sky is drawn like the Overworld, and the page then has a Sky button.
+
 ## Make a map
 
 You need Python 3.8 or newer. For the fast drawer you also need a C compiler and zlib:
@@ -72,7 +75,7 @@ and of the disk space. The page then has no turn buttons.
 | Option | What it does |
 | --- | --- |
 | `--title "Name"` | The name at the top left of the page |
-| `--places places.txt` | Named places on the map, one per line: `overworld 120 -340 My Castle` (or `nether`). A line that starts with `#` is a comment |
+| `--places places.txt` | Named places on the map, one per line: `overworld 120 -340 My Castle` (or `nether`, `sky`). A line that starts with `#` is a comment |
 | `--spawn X,Z` | Where the spawn marker goes, and where the map opens (default: the world's spawn point) |
 | `--live URL` | The address of a `players.json` file, for live players (see below) |
 | `--no-player-count` | Hide the "Visitors" counter (bottom right: how many players have ever joined, counted from the world's `players` folder) |
@@ -115,7 +118,7 @@ The page reads a `players.json` file every 2 seconds:
 ```
 
 - `time` is in Unix seconds. When it's more than 30 seconds old, the page says the server is offline.
-- `world` is `overworld` or `nether`.
+- `world` is `overworld`, `nether` or `sky`.
 - Each player can also have `joined` (Unix seconds, for "Online for"), and `mined`, `placed` and `walked`
   (lifetime totals).
 

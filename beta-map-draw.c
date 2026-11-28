@@ -63,7 +63,8 @@ static int png_level = 1;
 static int NV = 4;          /* how many of the four directions to draw (--views): 1 is a quarter of the work */
 /* Where there's no world: the game's own fog colour (Beta 1.7.3: the Overworld's daytime fog 0.753, 0.847, 1.0; the
    Nether's 0.2, 0.03, 0.03), so the map's edges fade into it like the edge of view in game. The page uses the same. */
-static const unsigned char BGS[2][3] = {{192, 216, 255}, {51, 8, 8}};
+#define NW 3                                          /* worlds: the Overworld, the Nether, the sky (DIM1) */
+static const unsigned char BGS[NW][3] = {{192, 216, 255}, {51, 8, 8}, {192, 216, 255}};
 
 /* ------------------------------------------------------------------ small helpers */
 static void *xmalloc(size_t n) { void *p = malloc(n ? n : 1); if (!p) { fprintf(stderr, "out of memory (%lu bytes)\n", (unsigned long)n); exit(2); } return p; }
@@ -700,12 +701,12 @@ static void region_origin(int rx, int rz, int k, int *trx, int *trz, int *X0, in
     *trx = rx; *trz = rz; *X0 = (rx - rz) * 1024 - 1022; *Y0 = (rx + rz) * 512 - 254;
 }
 static Region *R; static int NR, CAPR;
-static const char *WNAME[2] = {"overworld", "nether"};
-static const char *ISO[2] = {"iso", "nether-iso"}, *FLAT[2] = {"flat", "nether"}, *HEIGHT[2] = {"height", "nether-height"};
+static const char *WNAME[NW] = {"overworld", "nether", "sky"};
+static const char *ISO[NW] = {"iso", "nether-iso", "sky-iso"}, *FLAT[NW] = {"flat", "nether", "sky"}, *HEIGHT[NW] = {"height", "nether-height", "sky-height"};
 
 static void find_regions(const char *world) {
-    for (int w = 0; w < 2; w++) {
-        char dir[1100]; snprintf(dir, sizeof dir, w ? "%s/DIM-1/region" : "%s/region", world);
+    for (int w = 0; w < NW; w++) {
+        char dir[1100]; snprintf(dir, sizeof dir, w == 1 ? "%s/DIM-1/region" : w == 2 ? "%s/DIM1/region" : "%s/region", world);
         DIR *d = opendir(dir);
         if (!d) continue;
         struct dirent *e;
@@ -890,7 +891,7 @@ static void summary(void) {
     if (!f) { fprintf(stderr, "can't write %s\n", path); exit(1); }
     fprintf(f, "{\"layers\": {");
     int first = 1;
-    for (int w = 0; w < 2; w++) {
+    for (int w = 0; w < NW; w++) {
         int n = 0, x0 = 0, z0 = 0, x1 = 0, z1 = 0;
         for (int i = 0; i < NR; i++) if (R[i].w == w && !R[i].gone) {
             if (!n++) { x0 = x1 = R[i].rx; z0 = z1 = R[i].rz; }
@@ -926,7 +927,7 @@ static void summary(void) {
 /* ------------------------------------------------------------------ the run */
 /* every layer's every zoom folder: fn(layer, z) */
 static void each_layer(void (*fn)(const char *, int)) {
-    for (int w = 0; w < 2; w++) {
+    for (int w = 0; w < NW; w++) {
         const char *names[2] = {FLAT[w], HEIGHT[w]};
         for (int j = 0; j < 2; j++) for (int z = 0; z >= MINZ; z--) fn(names[j], z);
         for (int k = 0; k < 4; k++) {
@@ -1026,7 +1027,7 @@ int main(int argc, char **argv) {
         while (fgets(line, sizeof line, sf)) {
             int w, rx, rz; long long size, mtime; unsigned long long hash;
             if (sscanf(line, "%d %d %d %lld %lld %llx", &w, &rx, &rz, &size, &mtime, &hash) != 6) continue;
-            if (w < 0 || w > 1 || rx < -MAX_REGION || rx > MAX_REGION || rz < -MAX_REGION || rz > MAX_REGION) continue;
+            if (w < 0 || w >= NW || rx < -MAX_REGION || rx > MAX_REGION || rz < -MAX_REGION || rz > MAX_REGION) continue;
             int found = 0;
             for (int i = 0; i < NR; i++) if (R[i].w == w && R[i].rx == rx && R[i].rz == rz && !R[i].gone) {
                 found = 1; R[i].hash = hash;
@@ -1053,12 +1054,12 @@ int main(int argc, char **argv) {
         }
     }
 
-    int nw[2] = {0, 0}, todo = 0, done = 0;
+    int nw[NW] = {0, 0, 0}, todo = 0, done = 0;
     for (int i = 0; i < NR; i++) if (!R[i].gone) nw[R[i].w]++;
     for (int i = 0; i < NR; i++) if (R[i].dirty) todo++;
-    printf("%d Overworld and %d Nether region(s); %d to check or draw\n", nw[0], nw[1], todo); fflush(stdout);
+    printf("%d Overworld, %d Nether and %d Sky region(s); %d to check or draw\n", nw[0], nw[1], nw[2], todo); fflush(stdout);
 
-    for (int w = 0; w < 2; w++) {
+    for (int w = 0; w < NW; w++) {
         char d[1200];
         snprintf(d, sizeof d, "%s/%s/0", STORE, FLAT[w]); mkdirs(d);
         snprintf(d, sizeof d, "%s/%s/0", STORE, HEIGHT[w]); mkdirs(d);
@@ -1067,7 +1068,7 @@ int main(int argc, char **argv) {
             snprintf(d, sizeof d, "%s/%s%d-torches/0", STORE, ISO[w], k); mkdirs(d);
         }
     }
-    TileSet iso_dirty[2][4] = {{{0}}}, flat_dirty[2] = {{0}};
+    TileSet iso_dirty[NW][4] = {{{0}}}, flat_dirty[NW] = {{0}};
     Columns c = {0};
     c.exists = xmalloc(T * T); c.h = xmalloc(T * T); c.up = xmalloc(T * T); c.start = xmalloc(T * T); c.lo = xmalloc(T * T); c.hi = xmalloc(T * T);
     c.off = xmalloc(T * T * sizeof(uint32_t)); c.gr = xmalloc(T * T); c.rowmin = xmalloc(T * T); c.water = xmalloc(T * T);
@@ -1119,7 +1120,7 @@ int main(int argc, char **argv) {
 
     /* the tiles those regions touch, then the zoomed-out ones over them */
     unsigned char *buf = xmalloc(3 * T * T), *tb = xmalloc(T * T), *rgba = xmalloc(4 * T * T);
-    for (int w = 0; w < 2; w++) {
+    for (int w = 0; w < NW; w++) {
         if (flat_dirty[w].n) { ts_unique(&flat_dirty[w]); zoom_out(FLAT[w], BGS[w], &flat_dirty[w], flat, hp); }
         for (int k = 0; k < NV; k++) {
             TileSet *s = &iso_dirty[w][k];
@@ -1132,7 +1133,7 @@ int main(int argc, char **argv) {
         }
     }
     free(buf); free(tb); free(rgba); free(flat); free(hp); free(tmp); free(png_buf);
-    for (int w = 0; w < 2; w++) { free(flat_dirty[w].xy); for (int k = 0; k < 4; k++) free(iso_dirty[w][k].xy); }
+    for (int w = 0; w < NW; w++) { free(flat_dirty[w].xy); for (int k = 0; k < 4; k++) free(iso_dirty[w][k].xy); }
 
     /* everything's drawn: the staged tiles go into place, then the record and the tiles' mark, with a new run id
      * (stopped before this, the site still has the last good map; stopped during it, the record and the mark don't
