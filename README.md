@@ -158,6 +158,9 @@ account with that name, or Steve or Alex if there's none.
 - **Betrock++:** `extras/livemap.lua` writes `players.json` and `playtime.json`. It needs the bpa_lua addon (the
   instructions are at the top of the file). It keeps its own record in `livemap-players.tsv` in the server folder,
   so the statistics count from when you install it.
+- **retromc:** the addon in `retromc/` writes `players.json` into the folder named by `LIVEMAP_DIR`, every 2 seconds
+  (serve that folder yourself). With `MAP_SAVE_MINUTES` set it also saves changed chunks that often, so a redraw
+  picks up recent building. retromc compiles it in with `-tags livemap` (see retromc's README, Addons).
 - **Other servers** (Poseidon, Bukkit and so on) need a small plugin that writes the same files. Pull requests are
   welcome.
 
